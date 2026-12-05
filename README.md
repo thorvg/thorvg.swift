@@ -1,6 +1,6 @@
 [![LFX Active Contributors](https://insights.linuxfoundation.org/api/badge/active-contributors?project=thorvg&repos=https://github.com/thorvg/thorvg.swift)](https://insights.linuxfoundation.org/project/thorvg/repository/thorvg_thorvg.swift)
 [![CodeFactor](https://www.codefactor.io/repository/github/thorvg/thorvg.swift/badge)](https://www.codefactor.io/repository/github/thorvg/thorvg.swift)
-[![License](https://img.shields.io/badge/licence-MIT-green.svg?style=flat)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-green.svg?style=flat)](LICENSE)
 [![Wikipedia](https://img.shields.io/badge/Wikipedia-000000?style=flat&logo=wikipedia&logoColor=white)](https://en.wikipedia.org/wiki/Thor_Vector_Graphics)
 [![Discord](https://img.shields.io/badge/Community-5865f2?style=flat&logo=discord&logoColor=white)](https://discord.gg/n25xj6J6HM)
 [![OpenCollective](https://img.shields.io/badge/OpenCollective-84B5FC?style=flat&logo=opencollective&logoColor=white)](https://opencollective.com/thorvg)
@@ -11,10 +11,12 @@
   <img width="550" height="auto" src="https://github.com/thorvg/thorvg.site/blob/main/readme/logo/animated_brand.svg">
 </p>
 
-ThorVG for Swift is a lightweight wrapper around the [ThorVG C++ API](https://github.com/thorvg/thorvg), providing native support for vector graphics in Swift applications. This package currently only supports rendering Lottie animations and is actively evolving to include more features.
+ThorVG for Swift is a lightweight wrapper around the [ThorVG C++ API](https://github.com/thorvg/thorvg) for rendering Lottie animations in Swift apps. It provides a low-level API for frame-by-frame rendering and ready-to-use SwiftUI and UIKit views with playback controls.
 
-**ThorVG Version:** `v1.1.0` (commit `1b3aed2`)   
+**ThorVG Version:** `v1.1.0` (commit `1b3aed2`)  
 **Supported Platforms:** iOS 13.0+, macOS 10.15+
+
+<br />
 
 ## Contents
 - [Installation](#installation)
@@ -22,98 +24,97 @@ ThorVG for Swift is a lightweight wrapper around the [ThorVG C++ API](https://gi
   - [Low-Level API (Direct Rendering)](#low-level-api-direct-rendering)
   - [High-Level Views API (SwiftUI & UIKit)](#high-level-views-api-swiftui--uikit)
 - [Build](#build)
-- [Contributing](#contributing)
+- [Partners](#partners)
+- [Communication](#communication)
+
+<br />
 
 ## Installation
-To integrate `ThorVGSwift` into your Swift project, use Swift Package Manager. Simply add the following line to the dependencies section of your `Package.swift` file:
+
+Add ThorVG for Swift using Swift Package Manager.
+
+### Xcode
+
+Choose **File → Add Package Dependencies**, enter `https://github.com/thorvg/thorvg.swift`, and add the `ThorVGSwift` product to your app target.
+
+### Package.swift
+
+Add the package to your manifest’s `dependencies` array.
 
 ```swift
-dependencies: [
-  // ...
-  .package(url: "https://github.com/thorvg/thorvg.swift", from: "0.1.0")
-]
+.package(url: "https://github.com/thorvg/thorvg.swift", from: "0.1.0"),
 ```
 
-## Usage
-This Swift wrapper currently only supports rendering Lottie animations. As the package evolves, additional support for more content types will be added.
+Add the library product to the `dependencies` array of each target that uses it.
 
-ThorVGSwift provides two levels of API:
-1. **Low-Level API**: Direct access to the rendering engine for frame-by-frame control
-2. **High-Level Views API**: Ready-to-use SwiftUI and UIKit views with playback controls
+```swift
+.product(name: "ThorVGSwift", package: "thorvg.swift"),
+```
+
+Then import the module in your Swift code.
+
+```swift
+import ThorVGSwift
+```
+
+<br />
+
+## Usage
+
+- [Low-Level API](#low-level-api-direct-rendering) — Render individual Lottie frames into a pixel buffer when you need control over frame selection and output.
+- [High-Level Views API](#high-level-views-api-swiftui--uikit) — Display Lottie animations in SwiftUI or UIKit with built-in playback controls.
 
 ### Low-Level API (Direct Rendering)
 
-The low-level API closely follows the structure of the original ThorVG API, enabling rendering of Lottie frames to a buffer. This is useful when you need fine-grained control over frame rendering.
-
-To start, create a `Lottie` instance using a desired local file path.
+Use `LottieRenderer` to render a Lottie frame into a `UInt32` pixel buffer. Add `animation.json` to your app target’s resources to run this example.
 
 ```swift
-let url = Bundle.main.url(forResource: "test", withExtension: "json")
-let lottie = try Lottie(path: url.path)
+import CoreGraphics
+import Foundation
+import ThorVGSwift
+
+do {
+    guard let url = Bundle.main.url(forResource: "animation", withExtension: "json") else {
+        throw CocoaError(.fileNoSuchFile)
+    }
+
+    let lottie = try Lottie(path: url.path)
+    let width = 1024
+    let height = 1024
+    let size = CGSize(width: width, height: height)
+    let contentRect = CGRect(origin: .zero, size: size)
+    var buffer = [UInt32](repeating: 0, count: width * height)
+
+    try buffer.withUnsafeMutableBufferPointer { pixels in
+        let renderer = LottieRenderer(
+            lottie,
+            size: size,
+            buffer: pixels.baseAddress!,
+            stride: width,
+            pixelFormat: .argb
+        )
+
+        try renderer.render(frameIndex: 0, contentRect: contentRect)
+    }
+
+    // `buffer` now contains the rendered pixels for the first frame.
+} catch {
+    print("Could not render the animation: \(error)")
+}
 ```
 
-If you only have the string data of the Lottie, you can use the alternate `String` initialiser.
+- `stride` is the number of pixels per row. For a tightly packed buffer, use the image width.
+- The supported [pixel formats](swift/Models/PixelFormat.swift) are `.argb` and `.abgr`. Both use premultiplied alpha.
+- Pass a different `frameIndex` to render another frame. Use `lottie.numberOfFrames` to determine the animation’s frame count.
+- `contentRect` selects the portion of the animation to render. The optional `rotation` argument is measured in degrees and defaults to `0`.
 
-```swift
-let lottie = try Lottie(string: "...")
-```
+If you already have the animation JSON as a string, create the animation with `try Lottie(string: json)`.
 
-Next, initialise a buffer for ThorVG to draw Lottie frame data into.
-
-```swift
-let size = CGSize(width: 1024, height: 1024)
-let buffer = [UInt32](repeating: 0, count: Int(size.width * size.height))
-```
-
-From here, initialise a `LottieRenderer` instance to handle the rendering of individual Lottie frames.
-
-```swift
-let renderer = LottieRenderer(
-    lottie,
-    size: size,
-    buffer: &buffer,
-    stride: Int(size.width),
-    pixelFormat: .argb
-)
-```
-
-> [!NOTE]
-> You can use different pixel formats including `.argb`, `.rgba`, etc. (see the complete list [here](/swift/PixelFormat.swift)).
-
-By default, the `LottieRenderer` runs on the main thread. If needed, you can create a custom `Engine` with multiple threads.
-
-```swift
-let engine = Engine(numberOfThreads: 4)
-let renderer = LottieRenderer(
-    lottie,
-    engine: engine,
-    size: size,
-    buffer: &buffer,
-    stride: Int(size.width),
-    pixelFormat: .argb
-)
-```
-
-Once your `LottieRenderer` is set up, you can start rendering Lottie frames using the `render` function.
-
-The `render` function takes three parameters:
-- `frameIndex`: the index of the frame to render
-- `contentRect`: the area of the Lottie content to render
-- `rotation` (optional): the rotation angle to apply to the renderered frame
-
-```swift
-let contentRect = CGRect(x: 0, y: 0, width: size.width, height: size.height)
-try renderer.render(frameIndex: 0, contentRect: contentRect, rotation: 0.0)
-```
-
-And voilà! Your buffer is now filled with the rendered Lottie frame data.
-
-> [!TIP]
-> To render all of the frames in a `Lottie` animation, you can iterate through the `numberOfFrames` property of the `Lottie` class.
+The default engine uses no worker threads. To configure worker threads, create an `Engine(numberOfThreads: 4)` and pass it as the renderer’s `engine:` argument.
 
 ### High-Level Views API (SwiftUI & UIKit)
 
-For most use cases, ThorVGSwift provides convenient view components that handle rendering, playback, and animation lifecycle automatically. **All animation state is managed through the `LottieViewModel`**, which you create externally and pass to the view.
+Use `LottieView` in SwiftUI or `LottieUIKitView` in UIKit to display a Lottie animation. Create a `LottieViewModel` and pass it to the view. The view model manages playback state and progress. Call `play()` on the view model to start the animation.
 
 #### SwiftUI
 
@@ -121,28 +122,43 @@ For most use cases, ThorVGSwift provides convenient view components that handle 
 import SwiftUI
 import ThorVGSwift
 
+@available(iOS 14.0, macOS 11.0, *)
 struct ContentView: View {
-    @StateObject private var viewModel: LottieViewModel
-    
-    init() {
-        let lottie = try! Lottie(path: "animation.json")
-        let config = LottieConfiguration(loopMode: .loop, speed: 1.0)
-        
-        // Size is optional - defaults to animation's intrinsic size
-        _viewModel = StateObject(wrappedValue: LottieViewModel(
-            lottie: lottie,
-            configuration: config
-        ))
-    }
-    
+    @State private var viewModel: LottieViewModel?
+    @State private var loadError: String?
+
     var body: some View {
-        LottieView(viewModel: viewModel)
-            .onAppear { viewModel.play() }
-            .onChange(of: viewModel.error) { _, error in
-                if let error = error {
-                    print("Animation error: \(error)")
-                }
+        Group {
+            if let viewModel = viewModel {
+                LottieView(viewModel: viewModel)
+                    .onAppear { viewModel.play() }
+                    .onReceive(viewModel.$error) { error in
+                        if let error = error {
+                            print("Playback error: \(error)")
+                        }
+                    }
+            } else if let loadError = loadError {
+                Text(loadError)
+            } else {
+                ProgressView()
+                    .onAppear(perform: loadAnimation)
             }
+        }
+    }
+
+    private func loadAnimation() {
+        guard let url = Bundle.main.url(forResource: "animation", withExtension: "json") else {
+            loadError = "animation.json was not found in the app bundle."
+            return
+        }
+
+        do {
+            let lottie = try Lottie(path: url.path)
+            let configuration = LottieConfiguration(loopMode: .loop, speed: 1.0)
+            viewModel = LottieViewModel(lottie: lottie, configuration: configuration)
+        } catch {
+            loadError = "Could not load animation.json: \(error.localizedDescription)"
+        }
     }
 }
 ```
@@ -153,58 +169,55 @@ struct ContentView: View {
 import UIKit
 import ThorVGSwift
 
-class ViewController: UIViewController {
-    private var viewModel: LottieViewModel!
-    private var lottieView: LottieUIKitView!
-    
+final class ViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
-        
-        let lottie = try! Lottie(path: "animation.json")
-        let config = LottieConfiguration(loopMode: .loop, speed: 1.0)
-        
-        // Size is optional - defaults to animation's intrinsic size
-        viewModel = LottieViewModel(
-            lottie: lottie,
-            configuration: config
-        )
-        lottieView = LottieUIKitView(viewModel: viewModel)
-        
-        // Observe animation errors
-        lottieView.onError = { error in
-            print("Animation error: \(error)")
+
+        guard let url = Bundle.main.url(forResource: "animation", withExtension: "json") else {
+            print("animation.json was not found in the app bundle.")
+            return
         }
-        
-        view.addSubview(lottieView)
-        // Add constraints...
-        
-        viewModel.play()
+
+        do {
+            let lottie = try Lottie(path: url.path)
+            let configuration = LottieConfiguration(loopMode: .loop, speed: 1.0)
+            let viewModel = LottieViewModel(lottie: lottie, configuration: configuration)
+            let lottieView = LottieUIKitView(viewModel: viewModel)
+
+            lottieView.onError = { error in
+                print("Playback error: \(error)")
+            }
+
+            lottieView.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(lottieView)
+
+            let safeArea = view.safeAreaLayoutGuide
+            NSLayoutConstraint.activate([
+                lottieView.topAnchor.constraint(equalTo: safeArea.topAnchor),
+                lottieView.bottomAnchor.constraint(equalTo: safeArea.bottomAnchor),
+                lottieView.leadingAnchor.constraint(equalTo: safeArea.leadingAnchor),
+                lottieView.trailingAnchor.constraint(equalTo: safeArea.trailingAnchor)
+            ])
+
+            viewModel.play()
+        } catch {
+            print("Could not load animation.json: \(error)")
+        }
     }
 }
 ```
 
 #### Features
 
-The high-level Views API provides:
-- ✅ **ViewModel-Based State**: All animation state managed through `LottieViewModel`
-- ✅ **Flexible Sizing**: Optional `size` parameter - defaults to animation's intrinsic dimensions
-- ✅ **Playback Control**: Loop modes (playOnce, loop, repeat, autoReverse) and speed adjustment
-- ✅ **Content Modes**: Aspect fit and aspect fill scaling options
-- ✅ **Progress Tracking**: Monitor playback progress and state via published properties
-- ✅ **Error Handling**: Built-in error reporting through Combine publishers
-- ✅ **Manual Controls**: Play, pause, stop, and seek to specific frames or progress
-- ✅ **Performance Optimized**: Reusable CGContext and efficient buffer management
-- ✅ **Sample App**: Interactive iOS app demonstrating all features
+- **Animation state** — Manage playback and animation state through `LottieViewModel`.
+- **Sizing and scaling** — Set a custom `size` or use the animation’s intrinsic dimensions. Choose aspect fit or aspect fill.
+- **Playback controls** — Play, pause, stop, and seek by frame or progress. Adjust playback speed and choose from `playOnce`, `loop`, `repeat`, and `autoReverse`.
+- **Playback observation** — Track progress and playback state through published properties. Receive errors through Combine publishers.
+- **Rendering** — Reuse the `CGContext` and rendering buffer across frames.
 
-> **Note:** Try the **[ThorVGSampleApp](ThorVGSampleApp/)** - a standalone iOS app with all examples! Just open `ThorVGSampleApp/ThorVGSampleApp.xcodeproj` and run. [Learn more →](ThorVGSampleApp/README.md)
+To try the features in an interactive iOS app, open `ThorVGSampleApp/ThorVGSampleApp.xcodeproj` in Xcode and run it. [Sample app guide](ThorVGSampleApp/README.md)
 
-📖 **[View Complete Views API Documentation →](docs/VIEWS_API_DOCUMENTATION.md)**
-
-The full documentation includes:
-- Detailed API reference for `LottieView`, `LottieUIKitView`, and `LottieViewModel`
-- Configuration options and best practices
-- Complete usage examples and integration patterns
-- Testing strategies and troubleshooting guides
+<br />
 
 ## Build
 
@@ -276,19 +289,24 @@ See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md#creating-a-release) for complete
 > [!TIP]
 > If you're on an Intel Mac and want x86_64 simulator support, you can modify `scripts/build_frameworks.sh` to include both architectures for the simulator. By default, only arm64 is built for simulator (Intel Macs can use it via Rosetta 2).
 
-## Contributing
+<br />
 
-Contributions are welcome! See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for:
-- Quick start guide
-- How to build from source
-- Making changes to Swift code
-- Updating the XCFramework
-- What to commit
 
-### Additional Documentation
+## Partners
+Corporate partners collaborate with ThorVG through development, integration, and strategic initiatives that help advance the project.
+<br />
+<br />
+<p align="center", href="https://www.canva.com">
+  <a href="https://www.canva.com">
+  <img width="200" height="auto" src="https://github.com/thorvg/thorvg.site/blob/main/readme/partner_canva.jpg"  alt="Canva">
+  </a>
+</p>
 
-- [Build System](docs/BUILD_SYSTEM.md) - Comprehensive guide to how ThorVGSwift builds and packages ThorVG, including cross-compilation details, build options, and troubleshooting
-- [Release Policy](docs/RELEASE_POLICY.md) - Versioning, release cadence, and procedures for maintainers
-- [Changelog](docs/CHANGELOG.md) - History of changes and releases
+<br />
 
-Feel free to open an issue or submit a pull request!
+If you’re interested in partnering with ThorVG, we’d love to hear from you. Please reach out at thorvg@thorvg.org
+
+<br />
+
+## Communication
+For real-time conversations and discussions, join us on [Discord](https://discord.gg/n25xj6J6HM)
